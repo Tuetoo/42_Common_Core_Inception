@@ -1,0 +1,155 @@
+name: inception
+
+secrets:
+  db_password:
+    file: ../secrets/db_password.txt
+  db_root_password:
+    file: ../secrets/db_root_password.txt
+  credentials:
+    file: ../secrets/credentials.txt
+
+services:
+  nginx:
+    build:
+      context: ./requirements/nginx
+      args:
+        BUILD_LOGIN: jiezhang
+    image: nginx
+    container_name: nginx
+    restart: always
+    ports:
+      - "443:443"
+    volumes:
+      - wordpress:/var/www/html
+      - static:/var/www/static
+    networks:
+      - inception-network
+    depends_on:
+      - wordpress
+      - adminer
+      - static-site
+
+  wordpress:
+    build: ./requirements/wordpress
+    image: wordpress
+    container_name: wordpress
+    restart: always
+    volumes:
+      - wordpress:/var/www/html
+    networks:
+      - inception-network
+    depends_on:
+      mariadb:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    env_file: .env
+    secrets:
+      - db_password
+      - credentials
+
+  mariadb:
+    build: ./requirements/mariadb
+    image: mariadb
+    container_name: mariadb
+    restart: always
+    volumes:
+      - mariadb:/var/lib/mysql
+    networks:
+      - inception-network
+    env_file: .env
+    secrets:
+      - db_password
+      - db_root_password
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "--silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+
+  redis:
+    build: ./requirements/bonus/redis
+    image: redis
+    container_name: redis
+    restart: always
+    networks:
+      - inception-network
+
+  ftp:
+    build: ./requirements/bonus/ftp
+    image: ftp
+    container_name: ftp
+    restart: always
+    ports:
+      - "21:21"
+      - "21100-21110:21100-21110"
+    volumes:
+      - wordpress:/var/www/html
+    networks:
+      - inception-network
+    env_file: .env
+    secrets:
+      - credentials
+
+  static-site:
+    build: ./requirements/bonus/static-site
+    image: static-site
+    container_name: static-site
+    restart: always
+    volumes:
+      - static:/var/www/static
+    networks:
+      - inception-network
+
+  adminer:
+    build: ./requirements/bonus/adminer
+    image: adminer
+    container_name: adminer
+    restart: always
+    networks:
+      - inception-network
+    depends_on:
+      - mariadb
+
+  portainer:
+    build: ./requirements/bonus/portainer
+    image: portainer
+    container_name: portainer
+    restart: always
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - portainer_data:/data
+    group_add:
+      - "0"
+    networks:
+      - inception-network
+
+volumes:
+  wordpress:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /home/jiezhang/data/wordpress
+
+  mariadb:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /home/jiezhang/data/mariadb
+
+  static:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /home/jiezhang/data/static
+
+  portainer_data:
+    driver: local
+
+networks:
+  inception-network:
+    driver: bridge
